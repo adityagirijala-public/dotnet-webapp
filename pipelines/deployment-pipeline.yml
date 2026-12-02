@@ -1,0 +1,21 @@
+trigger: none
+
+pool:
+  vmImage: ubuntu-latest
+
+resources:
+  pipelines:
+    - pipeline: build-pipeline
+      project: azure-devops-projects
+      source: dotnet-webapp/build-pipeline
+      trigger:
+        enabled: true
+        branches:
+          include:
+            - dev
+            - main
+  
+
+
+stages:
+  - template: templates/init.yml

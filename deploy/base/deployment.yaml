@@ -1,0 +1,27 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: dotnet-webapp-deployment
+  labels:
+    app: dotnet-webapp
+spec:
+  replicas: 3
+  revisionHistoryLimit: 10
+  minReadySeconds: 30
+  progressDeadlineSeconds: 600
+  selector:
+    matchLabels:
+      app: dotnet-webapp
+  template:
+    metadata:
+      labels:
+        app: dotnet-webapp
+    spec:
+      containers:
+      - name: dotnet-webapp
+        image: aditya2000learning/dotnet-webapp:$IMAGE_VERSION
+        imagePullPolicy: IfNotPresent
+        ports:
+        - name: http
+          containerPort: 80
+          protocol: TCP

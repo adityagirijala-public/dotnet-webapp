@@ -1,0 +1,16 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+resources:
+- namespace.yaml
+- ../base
+
+namePrefix: itops-
+nameSuffix: -dev 
+
+namespace: dev
+
+patches:
+- path: reduce-replicas.yaml
+  target:
+    kind: Deployment

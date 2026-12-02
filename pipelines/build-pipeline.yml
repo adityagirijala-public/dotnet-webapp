@@ -1,0 +1,155 @@
+name: '$(Year:yyyy).$(Month).$(DayOfMonth)$(Rev:.r)'
+
+trigger:
+  batch: true
+  branches:
+    include:
+      - 'dev'
+      - 'main'
+  paths:
+    include:
+      - '*'
+
+pool:
+  vmImage: ubuntu-latest
+  
+variables:
+  - name: buildConfiguration
+    ${{ if eq(variables['Build.SourceBranchName'], 'main') }}:
+      value: 'Release'
+    ${{ else }}:
+      value: 'Debug'
+  - name: disable.coverage.autogenerate
+    value: 'true'
+  - name: IsOnMainBranches
+    value: $[and(
+              not(
+                eq(variables['Build.Reason'], 'PullRequest')
+              ),
+              or(
+                eq(variables['Build.SourceBranch'], 'refs/heads/dev'),
+                eq(variables['Build.SourceBranch'], 'refs/heads/master')
+              )
+            )]
+
+stages:
+  - stage:
+    displayName: "Build & Test"
+    jobs:
+      - job: 
+        displayName: "Build & Test job"
+        steps:
+          - task: UseDotNet@2
+            displayName: "Use DotNet SDK 8"
+            inputs:
+              packageType: 'sdk'
+              version: '8.x'
+              installationPath: '$(Agent.ToolsDirectory)/dotnet'
+              includePreviewVersions: false
+              performMultiLevelLookup: false
+
+          - checkout: self
+            displayName: "Checkout Sources"
+            submodules: true
+            fetchDepth: 0
+            
+          - task: DotNetCoreCLI@2
+            displayName: "Restore NuGet Packages"
+            inputs:
+              command: 'restore'
+              projects: '**/*.sln'
+              includeNuGetOrg: true
+          
+          - task: DotNetCoreCLI@2
+            displayName: "Dotnet Build"
+            inputs:
+              command: 'build'
+              projects: '**/*.sln'
+              arguments: '--no-restore -c $(buildConfiguration)'
+              
+          - task: DotNetCoreCLI@2
+            displayName: "Dotnet Tests"
+            inputs:
+              command: 'test'
+              arguments: '--no-build -c $(buildConfiguration) --collect:"XPlat Code Coverage"'
+              publishTestResults: true
+          
+          - task: reportgenerator@5
+            displayName: "Generate Code Coverage Report"
+            inputs:
+              reports: '$(Agent.TempDirectory)/**/coverage.cobertura.xml'
+              targetdir: '$(Agent.TempDirectory)/Report/'
+              reporttypes: 'HtmlInline_AzurePipelines;Cobertura;Badges'
+          
+          - task: PublishCodeCoverageResults@2
+            displayName: "Publish Code Coverage Results"
+            inputs:
+              summaryFileLocation: '$(Agent.TempDirectory)/Report/Cobertura.xml'
+              pathToSources: '$(Agent.TempDirectory)/Report/'
+              failIfCoverageEmpty: true
+          
+          - task: DotNetCoreCLI@2
+            displayName: "Publish Dotnet Binaries"
+            inputs:
+              command: 'publish'
+              publishWebProjects: false
+              zipAfterPublish: false
+              modifyOutputPath: false
+              projects: 'WebApplication1/WebApplication1.csproj'
+              arguments: '--no-build -c $(buildConfiguration) -p:PublishDir=pubout'
+        
+          - task: Docker@2
+            displayName: "Docker Image"
+            inputs:
+              containerRegistry: 'DockerHub'
+              repository: 'aditya2000learning/dotnet-webapp'
+              command: 'buildAndPush'
+              Dockerfile: '**/Dockerfile'
+              buildContext: 'WebApplication1/'
+              addPipelineData: true
+              addBaseImageData: true
+              tags: |
+                $(Build.BuildNumber)-$(Build.SourceBranchName)
+                $(Build.BuildId)
+              
+          - task: ArchiveFiles@2
+            displayName: 'Archive Files'
+            inputs:
+              rootFolderOrFile: '$(System.DefaultWorkingDirectory)/WebApplication1/pubout'
+              includeRootFolder: false
+              archiveType: 'zip'
+              archiveFile: '$(Build.ArtifactStagingDirectory)/$(Build.BuildId).zip'
+              replaceExistingArchive: true
+              verbose: false
+              quiet: false
+
+          - task: CopyFiles@2
+            displayName: 'Copy deploy artifacts'
+            inputs:
+              SourceFolder: deploy/
+              Contents: '**'
+              TargetFolder: '$(Build.ArtifactStagingDirectory)/deploy'
+              CleanTargetFolder: true
+              OverWrite: true
+              flattenFolders: false
+              preserveTimestamp: false
+              retryCount: 0
+              delayBetweenRetries: 1000
+              ignoreMakeDirErrors: false
+          
+          - task: Bash@3
+            displayName: 'Update deploy config with Image version'
+            inputs:
+              targetType: 'inline'
+              script: sed -i -E 's/\$IMAGE_VERSION/$(Build.BuildNumber)-$(Build.SourceBranchName)/' *.yaml
+              workingDirectory: '$(Build.ArtifactStagingDirectory)/deploy/base/'
+          
+          - script: |
+              cat $(Build.ArtifactStagingDirectory)/deploy/base/deployment.yaml | grep image
+          
+          - task: PublishPipelineArtifact@1
+            displayName: 'Publish Kubernetes Deploy Artifacts'
+            inputs:
+              targetPath: '$(Build.ArtifactStagingDirectory)/deploy'
+              artifact: 'deploy'
+              publishLocation: 'pipeline'

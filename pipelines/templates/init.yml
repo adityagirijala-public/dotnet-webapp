@@ -1,0 +1,20 @@
+stages:
+  # This initStage is needed to avoid error when creating pipeline for specific build version.
+  # Otherwise DevOps returns error: The pipeline must contain at least one stage with no dependencies.
+  - stage: initStage
+    displayName: "Initialization stage"
+    jobs:
+      - job: echoJob
+        displayName: "Display pipeline details"
+        steps:
+          - script: |
+              echo pipelineID: $(resources.pipeline.buildpipeline.pipelineID)
+              echo runName: $(resources.pipeline.buildpipeline.runName)
+              echo runID: $(resources.pipeline.buildpipeline.runID)
+              echo runURI: $(resources.pipeline.buildpipeline.runURI)
+              echo sourceBranch: $(resources.pipeline.buildpipeline.sourceBranch)
+              echo sourceCommit: $(resources.pipeline.buildpipeline.sourceCommit)
+              echo sourceProvider: $(resources.pipeline.buildpipeline.sourceProvider)
+              echo requestedFor: $(resources.pipeline.buildpipeline.requestedFor)
+              echo requestedForID: $(resources.pipeline.buildpipeline.requestedForID)
+              echo Build.SourceBranch: $(Build.SourceBranch)
